@@ -1,5 +1,6 @@
 // Kunci privat tanda tangan nota finance.
-// HANYA dipakai di aplikasi lokal (http://localhost / file://). Kunci tidak pernah dikirim ke GitHub.
+// Dipakai lokal di komputer toko (atau di browser pemilik yang mengimpor berkas kunci terenkripsi).
+// Kunci privat TIDAK pernah dikirim ke GitHub.
 (function(){
   "use strict";
 
@@ -12,12 +13,20 @@
   const FORMAT = "AKIOFIN1";
 
   let signKeys = null;
+  let activeBox = null;
   let keyPass = "";
   let ready = false;
   try{ keyPass = sessionStorage.getItem(SESSION) || ""; }catch(e){}
 
   function isLocal(){
-    return location.protocol === "http:" || location.protocol === "file:";
+    return location.protocol === "http:"
+      || location.protocol === "file:"
+      || location.hostname === "localhost"
+      || location.hostname === "127.0.0.1";
+  }
+  function canFetchKeyFile(){
+    return location.protocol === "http:"
+      || (location.protocol === "https:" && (location.hostname === "localhost" || location.hostname === "127.0.0.1"));
   }
   function b64url(buf){
     const bytes = new Uint8Array(buf);
@@ -33,6 +42,19 @@
     for(let i=0;i<bin.length;i++) out[i] = bin.charCodeAt(i);
     return out;
   }
+  async function computeFingerprint(publicJwk){
+    const canonPub = JSON.stringify({
+      crv: publicJwk.crv || "P-256",
+      kty: publicJwk.kty || "EC",
+      x: publicJwk.x,
+      y: publicJwk.y
+    });
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonPub));
+    const bytes = new Uint8Array(hash);
+    let hex = "";
+    for(let i=0;i<4;i++) hex += bytes[i].toString(16).padStart(2,"0");
+    return hex.toUpperCase();
+  }
   async function deriveKey(pass, salt, iterations){
     const material = await crypto.subtle.importKey(
       "raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]
@@ -45,7 +67,7 @@
   async function sealPrivate(obj, pass){
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const aes = await deriveKey(pass, salt);
+    const aes = await deriveKey(pass, salt, ITER);
     const cipher = await crypto.subtle.encrypt(
       { name:"AES-GCM", iv: iv }, aes, new TextEncoder().encode(JSON.stringify(obj))
     );
@@ -64,32 +86,56 @@
     );
     return JSON.parse(new TextDecoder().decode(plain));
   }
-  async function readBox(){
+  function readStoredBox(){
     let raw = null;
     try{ raw = localStorage.getItem(STORE); }catch(e){}
-    if(raw){
-      try{ return JSON.parse(raw); }
-      catch(e){ throw new Error("Kunci di browser rusak"); }
-    }
-    if(isLocal()){
-      try{
-        const res = await fetch(KEY_FILE, { cache:"no-store" });
-        if(res.ok) return await res.json();
-      }catch(e){}
-    }
+    if(!raw) return null;
+    try{ return JSON.parse(raw); }
+    catch(e){ throw new Error("Kunci di browser rusak"); }
+  }
+  async function readFileBox(){
+    if(!canFetchKeyFile()) return null;
+    try{
+      const res = await fetch(KEY_FILE, { cache:"no-store" });
+      if(!res.ok) return null;
+      const box = await res.json();
+      if(box && box.salt && box.iv && box.data) return box;
+    }catch(e){}
     return null;
+  }
+  async function readBox(){
+    const storedBox = readStoredBox();
+    const fileBox = await readFileBox();
+    if(fileBox && storedBox){
+      const fileTs = Number(fileBox.createdAt) || 0;
+      const storedTs = Number(storedBox.createdAt) || 0;
+      if(fileTs > storedTs){
+        try{ localStorage.setItem(STORE, JSON.stringify(fileBox)); }catch(e){}
+        activeBox = fileBox;
+        return fileBox;
+      }
+      activeBox = storedBox;
+      return storedBox;
+    }
+    const chosen = storedBox || fileBox || null;
+    activeBox = chosen;
+    return chosen;
   }
   async function ensureKeys(){
     if(ready && signKeys) return signKeys;
     if(!(window.crypto && crypto.subtle)) throw new Error("Browser tidak mendukung Web Crypto");
     const box = await readBox();
     if(!box) throw new Error(isLocal()
-      ? "Berkas kunci nota tidak ditemukan di perangkat ini"
-      : "Kunci privat tidak tersedia di halaman publik");
+      ? "Berkas kunci nota tidak ditemukan. Buat kunci baru atau impor file kunci di Pengaturan."
+      : "Kunci privat belum tersedia di browser ini. Gunakan Worker atau impor file kunci di Pengaturan.");
     if(!keyPass) throw new Error("Kunci nota terkunci. Buka Pengaturan → isi kata sandi → Buka kunci.");
     let plain;
     try{ plain = await openPrivate(box, keyPass); }
-    catch(e){ throw new Error("Kata sandi kunci salah, atau berkas kunci rusak"); }
+    catch(e){
+      keyPass = "";
+      try{ sessionStorage.removeItem(SESSION); }catch(_){}
+      throw new Error("Kata sandi kunci salah, atau berkas kunci rusak");
+    }
     if(!plain.privateJwk || !plain.publicJwk) throw new Error("Isi kunci tidak lengkap");
     signKeys = plain;
     ready = true;
@@ -98,14 +144,18 @@
   }
   async function unlock(pass){
     if(!pass) throw new Error("Isi kata sandi kunci dulu");
+    if(!(window.crypto && crypto.subtle)) throw new Error("Browser tidak mendukung Web Crypto");
     const box = await readBox();
-    if(!box) throw new Error("Berkas kunci nota tidak ditemukan di perangkat ini");
-    const plain = await openPrivate(box, pass);
+    if(!box) throw new Error("Berkas kunci nota tidak ditemukan di perangkat ini. Buat kunci baru atau impor file kunci dulu.");
+    let plain;
+    try{ plain = await openPrivate(box, pass); }
+    catch(e){ throw new Error("Kata sandi kunci salah, atau berkas kunci rusak"); }
     if(!plain.privateJwk || !plain.publicJwk) throw new Error("Isi kunci tidak lengkap");
     if(plain.fingerprint && box.fingerprint && plain.fingerprint !== box.fingerprint){
       throw new Error("Sidik kunci tidak cocok");
     }
     signKeys = plain;
+    activeBox = box;
     keyPass = pass;
     ready = true;
     try{
@@ -114,17 +164,69 @@
     }catch(e){}
     return true;
   }
+  async function generateNewKey(pass){
+    if(!(window.crypto && crypto.subtle)) throw new Error("Browser tidak mendukung Web Crypto");
+    if(String(pass||"").length < 8) throw new Error("Kata sandi baru minimal 8 karakter");
+    const kp = await crypto.subtle.generateKey(
+      { name:"ECDSA", namedCurve:"P-256" }, true, ["sign","verify"]
+    );
+    const privateJwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+    const rawPub = await crypto.subtle.exportKey("jwk", kp.publicKey);
+    const publicJwk = {
+      key_ops: ["verify"],
+      ext: true,
+      kty: rawPub.kty || "EC",
+      x: rawPub.x,
+      y: rawPub.y,
+      crv: rawPub.crv || "P-256"
+    };
+    const fingerprint = await computeFingerprint(publicJwk);
+    const plain = { privateJwk, publicJwk, fingerprint };
+    const sealed = await sealPrivate(plain, pass);
+    try{
+      localStorage.setItem(STORE, JSON.stringify(sealed));
+      sessionStorage.setItem(SESSION, pass);
+    }catch(e){}
+    signKeys = plain;
+    activeBox = sealed;
+    keyPass = pass;
+    ready = true;
+    return sealed;
+  }
+  async function importEncrypted(jsonText){
+    let box;
+    try{ box = JSON.parse(String(jsonText||"")); }
+    catch(e){ throw new Error("File bukan JSON yang valid"); }
+    if(!box || !box.salt || !box.iv || !box.data || !box.publicJwk){
+      throw new Error("Format file kunci tidak valid (bukan berkas signing-key.enc.json)");
+    }
+    if(!box.fingerprint){
+      box.fingerprint = await computeFingerprint(box.publicJwk);
+    }
+    try{
+      localStorage.setItem(STORE, JSON.stringify(box));
+      sessionStorage.removeItem(SESSION);
+    }catch(e){}
+    signKeys = null;
+    activeBox = box;
+    keyPass = "";
+    ready = false;
+    return box;
+  }
   async function changePassword(oldPass, newPass){
-    if(String(newPass||"").length < 10) throw new Error("Kata sandi baru minimal 10 karakter");
+    if(String(newPass||"").length < 8) throw new Error("Kata sandi baru minimal 8 karakter");
     const box = await readBox();
     if(!box) throw new Error("Berkas kunci nota tidak ditemukan");
-    const plain = await openPrivate(box, oldPass);
+    let plain;
+    try{ plain = await openPrivate(box, oldPass); }
+    catch(e){ throw new Error("Kata sandi saat ini salah"); }
     const sealed = await sealPrivate(plain, newPass);
     try{
       localStorage.setItem(STORE, JSON.stringify(sealed));
       sessionStorage.setItem(SESSION, newPass);
     }catch(e){}
     signKeys = plain;
+    activeBox = sealed;
     keyPass = newPass;
     ready = true;
     return true;
@@ -144,29 +246,54 @@
     );
     return b64url(sig);
   }
+  function activeFingerprint(){
+    return (signKeys && signKeys.fingerprint)
+      || (activeBox && activeBox.fingerprint)
+      || (window.AKIO_FINANCE_VERIFY && window.AKIO_FINANCE_VERIFY.fingerprint)
+      || "";
+  }
+  async function buildVerifyConfigJs(boxOverride){
+    const box = boxOverride || activeBox || await readBox();
+    if(!box || !box.publicJwk || !box.fingerprint){
+      throw new Error("Kunci publik tidak tersedia untuk membuat verifikasi-kunci.js");
+    }
+    const existing = window.AKIO_FINANCE_VERIFY || {};
+    const cfg = {
+      alg: "ECDSA-P256-SHA256",
+      format: FORMAT,
+      fingerprint: box.fingerprint,
+      publicJwk: box.publicJwk,
+      verifyUrl: existing.verifyUrl || "https://azrlock-maker.github.io/finance-akioflorist/",
+      signUrl: existing.signUrl || ""
+    };
+    return "// Kunci PUBLIK nota finance Akio Florist. Aman untuk disimpan di repo publik.\n"
+      + "window.AKIO_FINANCE_VERIFY = " + JSON.stringify(cfg, null, 2) + ";\n";
+  }
   async function status(){
     const box = await readBox();
     let storedCreatedAt = null;
     try{
-      const raw = localStorage.getItem(STORE);
-      if(raw) storedCreatedAt = JSON.parse(raw).createdAt || null;
+      const stored = readStoredBox();
+      if(stored) storedCreatedAt = stored.createdAt || 0;
     }catch(e){}
     let fileCreatedAt = null;
-    if(isLocal()){
-      try{
-        const res = await fetch(KEY_FILE, { cache:"no-store" });
-        if(res.ok) fileCreatedAt = (await res.json()).createdAt || null;
-      }catch(e){}
-    }
+    const fileBox = await readFileBox();
+    if(fileBox) fileCreatedAt = fileBox.createdAt || 0;
+    const verifyFp = (window.AKIO_FINANCE_VERIFY && window.AKIO_FINANCE_VERIFY.fingerprint) || "";
+    const boxFp = (box && box.fingerprint) || "";
     return {
       ready: ready && !!signKeys,
       isLocal: isLocal(),
+      canFetchKeyFile: canFetchKeyFile(),
       hasBox: !!box,
       hasStoredBox: storedCreatedAt !== null,
+      hasFileBox: fileCreatedAt !== null,
       storedCreatedAt,
       fileCreatedAt,
-      stale: !!(storedCreatedAt && fileCreatedAt && storedCreatedAt !== fileCreatedAt),
-      fingerprint: (box && box.fingerprint) || (window.AKIO_FINANCE_VERIFY && window.AKIO_FINANCE_VERIFY.fingerprint) || "—"
+      stale: !!(storedCreatedAt !== null && fileCreatedAt !== null && storedCreatedAt !== fileCreatedAt),
+      fingerprint: boxFp || verifyFp || "—",
+      verifyFingerprint: verifyFp || "—",
+      publicKeyMismatch: !!(boxFp && verifyFp && boxFp !== verifyFp)
     };
   }
   async function exportEncrypted(){
@@ -176,6 +303,7 @@
   }
   function lock(){
     signKeys = null;
+    keyPass = "";
     ready = false;
     try{ sessionStorage.removeItem(SESSION); }catch(e){}
   }
@@ -183,12 +311,17 @@
   window.FinanceKey = {
     format: FORMAT,
     isLocal,
+    canFetchKeyFile,
     ensureKeys,
     unlock,
+    generateNewKey,
+    importEncrypted,
     changePassword,
     lock,
     canonical,
     signCanonical,
+    activeFingerprint,
+    buildVerifyConfigJs,
     status,
     exportEncrypted
   };

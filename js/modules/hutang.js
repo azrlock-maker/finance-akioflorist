@@ -310,7 +310,7 @@ async function printNotaGabungan(namaPelanggan) {
         </td>
         <td style="width: 30%; text-align: right; vertical-align: top;">
           ${qrImgTag}
-          <span style="font-size: 10px; color: #777; font-family: monospace;">${signature ? `SIGN: ${signature.slice(0, 12)}… · ${cfgVerify.fingerprint}` : 'SIGN: BELUM ADA'}</span>
+          <span style="font-size: 10px; color: #777; font-family: monospace;">${signature ? `SIGN: ${signature.slice(0, 12)}… · ${typeof getActiveInvoiceFingerprint === 'function' ? getActiveInvoiceFingerprint() : cfgVerify.fingerprint}` : 'SIGN: BELUM ADA'}</span>
         </td>
       </tr>
     </table>

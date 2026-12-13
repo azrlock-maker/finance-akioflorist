@@ -449,28 +449,37 @@ async function handleHapusPesanan(id) {
 }
 
 // === TANDA TANGAN DIGITAL ECDSA P-256 ===
-// Lokal: kunci privat dibuka di browser. Publik: tanda tangan lewat Worker dengan kata sandi.
+// Lokal / Browser dengan kunci impor: kunci privat dibuka di browser. Publik tanpa kunci lokal: tanda tangan lewat Worker.
 async function generateInvoiceDigitalSignature(no_nota, tanggal, nama_pemesan, harga) {
   const cfg = window.AKIO_FINANCE_VERIFY;
   if (!cfg) throw new Error('Kunci verifikasi nota belum dimuat');
 
-  if (window.FinanceKey && window.FinanceKey.isLocal()) {
-    const canon = window.FinanceKey.canonical(no_nota, tanggal, nama_pemesan, harga, cfg.fingerprint);
+  const endpoint = String(localStorage.getItem('finance_sign_url') || cfg.signUrl || '').trim();
+  const keyStatus = (window.FinanceKey && typeof window.FinanceKey.status === 'function')
+    ? await window.FinanceKey.status()
+    : null;
+
+  if (keyStatus && (keyStatus.ready || (keyStatus.hasBox && (keyStatus.isLocal || !endpoint)))) {
+    if (!keyStatus.ready) {
+      const pass = prompt('Kunci nota terkunci. Masukkan kata sandi kunci nota:') || '';
+      if (!pass) throw new Error('Kata sandi kunci diperlukan untuk membuka kunci nota');
+      await window.FinanceKey.unlock(pass);
+    }
+    const kid = (typeof window.FinanceKey.activeFingerprint === 'function' && window.FinanceKey.activeFingerprint()) || cfg.fingerprint;
+    const canon = window.FinanceKey.canonical(no_nota, tanggal, nama_pemesan, harga, kid);
     return window.FinanceKey.signCanonical(canon);
   }
 
-  const endpoint = String(localStorage.getItem('finance_sign_url') || cfg.signUrl || '').trim();
   if (!endpoint) {
-    throw new Error('URL Worker penandatanganan belum diisi. Buka Pengaturan → isi URL Worker.');
+    throw new Error('Kunci nota belum tersedia. Buka Pengaturan → 🆕 Buat Kunci Baru, 📂 Impor Kunci (.json), atau isi URL Worker.');
   }
 
   let pass = '';
   try { pass = sessionStorage.getItem('akioFinance.remotePass') || ''; } catch (e) {}
+  let prompted = false;
   if (!pass) {
     pass = prompt('Kata sandi kunci nota (dikirim ke Worker penandatanganan):') || '';
-    if (pass) {
-      try { sessionStorage.setItem('akioFinance.remotePass', pass); } catch (e) {}
-    }
+    prompted = true;
   }
   if (!pass) throw new Error('Kata sandi kunci diperlukan untuk menandatangani nota');
 
@@ -487,7 +496,13 @@ async function generateInvoiceDigitalSignature(no_nota, tanggal, nama_pemesan, h
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.signature) {
+    if (res.status === 401 || res.status === 403) {
+      try { sessionStorage.removeItem('akioFinance.remotePass'); } catch (e) {}
+    }
     throw new Error(data.error || 'Worker menolak permintaan tanda tangan');
+  }
+  if (prompted) {
+    try { sessionStorage.setItem('akioFinance.remotePass', pass); } catch (e) {}
   }
   if (data.k && data.k !== cfg.fingerprint) {
     throw new Error('Sidik kunci Worker tidak cocok dengan kunci publik');
@@ -495,15 +510,24 @@ async function generateInvoiceDigitalSignature(no_nota, tanggal, nama_pemesan, h
   return data.signature;
 }
 
+function getActiveInvoiceFingerprint() {
+  const cfg = window.AKIO_FINANCE_VERIFY || {};
+  if (window.FinanceKey && typeof window.FinanceKey.activeFingerprint === 'function') {
+    return window.FinanceKey.activeFingerprint() || cfg.fingerprint || '';
+  }
+  return cfg.fingerprint || '';
+}
+
 function invoiceVerifyParams(no_nota, tanggal, nama_pemesan, harga, signature) {
   const cfg = window.AKIO_FINANCE_VERIFY;
+  const kid = getActiveInvoiceFingerprint();
   return new URLSearchParams({
     v: cfg.format,
     no: String(no_nota || ''),
     t: String(tanggal || ''),
     n: String(nama_pemesan || ''),
     total: String(harga || 0),
-    k: cfg.fingerprint,
+    k: kid,
     s: String(signature || '')
   });
 }
@@ -647,8 +671,9 @@ async function printInvoiceObject(p) {
   const qrImgTag = qrDataUrl
     ? `<img src="${qrDataUrl}" alt="QR Code Verifikasi" style="width: 110px; height: 110px; border: 1px solid #ddd; padding: 4px; background: #fff;">`
     : `<div style="width:110px; height:110px; border:2px dashed #ccc; display:flex; align-items:center; justify-content:center; font-size:10px; color:#999; text-align:center; background:#fff;">QR Code<br>Tidak Tersedia</div>`;
+  const activeKid = getActiveInvoiceFingerprint();
   const signLabel = signature
-    ? `SIGN: ${signature.slice(0, 12)}… · ${cfgVerify.fingerprint}`
+    ? `SIGN: ${signature.slice(0, 12)}… · ${activeKid}`
     : 'SIGN: BELUM ADA — buka kunci di Pengaturan';
   const verifyNote = signature
     ? 'Silakan <i>scan</i> QR Code di samping untuk verifikasi keaslian nota.'

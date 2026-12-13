@@ -4,7 +4,6 @@
 // Kata sandi kunci dikirim per request oleh user, TIDAK disimpan di Worker.
 
 const FORMAT = "AKIOFIN1";
-const EXPECTED_FINGERPRINT = "142D3FB5";
 // Cloudflare Workers membatasi PBKDF2 maksimal 100.000 iterasi.
 const MAX_ITER = 100000;
 const ITERATIONS_HINT = "PBKDF2-SHA256/AES-GCM";
@@ -118,7 +117,7 @@ export default {
     } catch (e) {
       return jsonResponse(origin, 500, { error: "SIGNING_KEY_BOX bukan JSON" });
     }
-    if (!box.fingerprint || box.fingerprint !== EXPECTED_FINGERPRINT) {
+    if (!box.fingerprint || (env.EXPECTED_FINGERPRINT && box.fingerprint !== env.EXPECTED_FINGERPRINT)) {
       return jsonResponse(origin, 500, { error: "Sidik kunci Worker tidak cocok" });
     }
 

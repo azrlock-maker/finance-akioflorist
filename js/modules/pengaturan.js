@@ -137,50 +137,106 @@ async function renderPengaturanModule() {
           </div>
           <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:0.85rem; line-height:1.45;">
             Kunci privat <b>tidak pernah dikirim ke GitHub</b>, dienkripsi dengan kata sandi (PBKDF2 + AES-GCM).
-            Di komputer toko, kunci dibuka langsung di browser. Di halaman publik, penandatanganan dilakukan oleh Worker.
+            Anda dapat membuka kunci langsung di browser ini (lokal maupun lewat impor file kunci), atau memakai Cloudflare Worker di halaman publik.
           </p>
-          <div id="finance-key-status" style="font-size:0.82rem; margin-bottom:0.85rem; padding:0.65rem 0.75rem; border-radius:8px; background:rgba(148,163,184,0.12);">
+          <div id="finance-key-status" style="font-size:0.82rem; margin-bottom:0.85rem; padding:0.65rem 0.75rem; border-radius:8px; background:rgba(148,163,184,0.12); line-height:1.45;">
             Memeriksa kunci…
           </div>
+
+          <div id="finance-key-mismatch" style="display:none; font-size:0.8rem; margin-bottom:0.85rem; padding:0.75rem; border-radius:8px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.35); color:#fbbf24; line-height:1.45;">
+            <div id="finance-key-mismatch-text"></div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:0.55rem;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="handleFinanceKeyExport()">⬇️ Unduh signing-key.enc.json</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="handleFinanceDownloadVerifyConfig()">⬇️ Unduh verifikasi-kunci.js</button>
+            </div>
+          </div>
+
           <div class="form-group" id="finance-key-pass-group">
-            <label class="form-label">Kata sandi kunci nota (komputer toko)</label>
-            <input type="password" id="finance-key-pass" class="form-control" autocomplete="current-password" placeholder="••••••••••••••••••••">
-          </div>
-          <div class="form-group" id="finance-worker-pass-group" style="display:none;">
-            <label class="form-label">Kata sandi kunci untuk Worker (sesi browser ini)</label>
-            <div style="display:flex; gap:0.5rem;">
-              <input type="password" id="finance-worker-pass" class="form-control" autocomplete="current-password" placeholder="••••••••••••••••••••">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="handleSaveFinanceWorkerPass()">💾 Simpan sesi</button>
-            </div>
-            <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.4rem; line-height:1.4;">
-              Kata sandi hanya disimpan di sesi browser ini, tidak dikirim ke GitHub. Akan diminta otomatis saat membuat nota kalau belum diisi.
+            <label class="form-label">Kata sandi kunci nota (browser / komputer ini)</label>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <input type="password" id="finance-key-pass" class="form-control" style="flex:1; min-width:180px;" autocomplete="current-password" placeholder="Masukkan kata sandi kunci…" onkeydown="if(event.key==='Enter'){event.preventDefault();handleFinanceKeyUnlock();}">
+              <button type="button" class="btn btn-primary btn-sm" onclick="handleFinanceKeyUnlock()">🔓 Buka kunci</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="finance-key-lock-btn" style="display:none;" onclick="handleFinanceKeyLock()">🔒 Kunci</button>
             </div>
           </div>
-          <div class="form-group">
-            <label class="form-label">URL Worker Penandatanganan (khusus halaman publik)</label>
-            <div style="display:flex; gap:0.5rem;">
-              <input type="url" id="finance-sign-url" class="form-control" value="${localStorage.getItem('finance_sign_url') || ''}" placeholder="https://akio-finance-sign.<akun>.workers.dev/sign">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="handleSaveFinanceSignUrl()">💾 Simpan</button>
+
+          <div id="finance-key-local-buttons" style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.75rem;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleFinanceCreateKeyPanel()">🆕 Buat Kunci Baru</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('finance-key-import-input').click()">📂 Impor Kunci (.json)</button>
+            <input type="file" id="finance-key-import-input" style="display:none;" accept=".json,application/json" onchange="handleFinanceKeyImport(event)">
+            <button type="button" class="btn btn-secondary btn-sm" id="finance-key-changepass-btn" onclick="toggleFinanceChangePassPanel()">🔑 Ganti kata sandi</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="finance-key-export-btn" onclick="handleFinanceKeyExport()">📥 Ekspor kunci</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="finance-key-reload-btn" onclick="handleFinanceKeyReloadFromFile()">↺ Muat ulang dari file</button>
+          </div>
+
+          <!-- Panel Inline: Buat / Reset Kunci Baru -->
+          <div id="finance-key-create-panel" style="display:none; padding:0.85rem; margin-bottom:0.85rem; border-radius:10px; background:rgba(37,99,235,0.1); border:1px solid rgba(37,99,235,0.3);">
+            <div style="font-weight:600; font-size:0.85rem; color:#93c5fd; margin-bottom:0.4rem;">🆕 Buat Pasangan Kunci Baru (ECDSA P-256)</div>
+            <p style="font-size:0.75rem; color:var(--text-muted); margin-bottom:0.65rem; line-height:1.4;">
+              Gunakan fitur ini jika kata sandi lama lupa atau ingin membuat kunci baru. Kunci baru langsung aktif di browser ini, lalu simpan berkas <code>signing-key.enc.json</code> &amp; <code>verifikasi-kunci.js</code> yang diunduh ke folder proyek.
+            </p>
+            <div class="form-group" style="margin-bottom:0.5rem;">
+              <input type="password" id="finance-new-key-pass" class="form-control" autocomplete="new-password" placeholder="Kata sandi baru (minimal 8 karakter)">
             </div>
-            <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.4rem; line-height:1.4;">
-              Isi URL Worker hasil deploy Cloudflare agar halaman publik bisa membuat QR nota.
+            <div class="form-group" style="margin-bottom:0.65rem;">
+              <input type="password" id="finance-new-key-pass2" class="form-control" autocomplete="new-password" placeholder="Ulangi kata sandi baru">
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="handleFinanceKeyCreate()">✅ Buat &amp; Aktifkan Kunci</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="toggleFinanceCreateKeyPanel(false)">Batal</button>
             </div>
           </div>
-          <div id="finance-worker-test" style="display:none; margin-bottom:0.85rem;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="handleTestFinanceSign()">🧪 Uji Worker & kata sandi</button>
-            <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.4rem; line-height:1.4;">
-              Klik ini sebelum mencetak nota untuk memastikan Worker aktif dan kata sandi kunci benar.
+
+          <!-- Panel Inline: Ganti Kata Sandi -->
+          <div id="finance-key-changepass-panel" style="display:none; padding:0.85rem; margin-bottom:0.85rem; border-radius:10px; background:rgba(148,163,184,0.08); border:1px solid rgba(148,163,184,0.25);">
+            <div style="font-weight:600; font-size:0.85rem; margin-bottom:0.5rem;">🔑 Ganti Kata Sandi Kunci</div>
+            <div class="form-group" style="margin-bottom:0.5rem;">
+              <input type="password" id="finance-old-key-pass" class="form-control" autocomplete="current-password" placeholder="Kata sandi saat ini">
+            </div>
+            <div class="form-group" style="margin-bottom:0.5rem;">
+              <input type="password" id="finance-chg-key-pass" class="form-control" autocomplete="new-password" placeholder="Kata sandi baru (minimal 8 karakter)">
+            </div>
+            <div class="form-group" style="margin-bottom:0.65rem;">
+              <input type="password" id="finance-chg-key-pass2" class="form-control" autocomplete="new-password" placeholder="Ulangi kata sandi baru">
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="handleFinanceKeyChangePassword()">💾 Simpan Kata Sandi Baru</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="toggleFinanceChangePassPanel(false)">Batal</button>
             </div>
           </div>
-          <div id="finance-key-local-buttons" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="handleFinanceKeyUnlock()">🔓 Buka kunci</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="handleFinanceKeyChangePassword()">🔑 Ganti kata sandi</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="handleFinanceKeyExport()">📥 Ekspor kunci terenkripsi</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="handleFinanceKeyReloadFromFile()">↺ Muat ulang dari file</button>
-          </div>
+
+          <details id="finance-worker-details" style="margin-top:0.5rem; font-size:0.82rem;">
+            <summary style="cursor:pointer; font-weight:600; color:var(--accent-primary); margin-bottom:0.65rem;">☁️ Penandatanganan via Cloudflare Worker (Opsional / Halaman Publik)</summary>
+            <div class="form-group" id="finance-worker-pass-group">
+              <label class="form-label">Kata sandi kunci untuk Worker (sesi browser ini)</label>
+              <div style="display:flex; gap:0.5rem;">
+                <input type="password" id="finance-worker-pass" class="form-control" autocomplete="current-password" placeholder="Kata sandi pembuka SIGNING_KEY_BOX">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="handleSaveFinanceWorkerPass()">💾 Simpan sesi</button>
+              </div>
+              <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.4rem; line-height:1.4;">
+                Harus sama dengan kata sandi berkas <code>signing-key.enc.json</code> yang diunggah ke secret <code>SIGNING_KEY_BOX</code> Worker. Hanya disimpan di sesi browser ini.
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">URL Worker Penandatanganan (khusus halaman publik)</label>
+              <div style="display:flex; gap:0.5rem;">
+                <input type="url" id="finance-sign-url" class="form-control" value="${localStorage.getItem('finance_sign_url') || ''}" placeholder="https://akio-finance-sign.<akun>.workers.dev/sign">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="handleSaveFinanceSignUrl()">💾 Simpan</button>
+              </div>
+              <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.4rem; line-height:1.4;">
+                Isi URL Worker hasil deploy Cloudflare (folder <code>web/worker/</code>) agar halaman publik bisa menandatangani nota tanpa mengimpor kunci ke browser.
+              </div>
+            </div>
+            <div id="finance-worker-test" style="margin-bottom:0.5rem;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="handleTestFinanceSign()">🧪 Uji Worker &amp; kata sandi</button>
+              <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.4rem; line-height:1.4;">
+                Klik ini sebelum mencetak nota lewat Worker untuk memastikan Worker aktif dan kata sandi kunci benar.
+              </div>
+            </div>
+          </details>
+
           <p id="finance-key-help" style="font-size:0.72rem; color:var(--text-muted); margin-top:0.75rem; line-height:1.4;">
-            Kata sandi tidak disimpan permanen (hanya selama tab ini terbuka). Kalau hilang, kunci tidak bisa dibuka dan nota harus dicetak ulang dengan kunci baru.<br>
-            Jika kata sandi yang sebelumnya berhasil tiba-tiba ditolak, klik <b>Muat ulang dari file</b> untuk membuang salinan lama di browser.
+            Kata sandi tidak disimpan permanen (hanya selama tab ini terbuka). Jika lupa kata sandi, klik <b>🆕 Buat Kunci Baru</b> untuk membuat pasangan kunci baru dengan kata sandi pilihan Anda.
           </p>
         </div>
 
@@ -245,36 +301,51 @@ async function updateFinanceKeyStatus() {
   try {
     const s = await window.FinanceKey.status();
     const localGroup = document.getElementById('finance-key-pass-group');
-    const workerGroup = document.getElementById('finance-worker-pass-group');
-    const localButtons = document.getElementById('finance-key-local-buttons');
-    const workerTest = document.getElementById('finance-worker-test');
-    const help = document.getElementById('finance-key-help');
-    if (localGroup) localGroup.style.display = s.isLocal ? '' : 'none';
-    if (workerGroup) workerGroup.style.display = s.isLocal ? 'none' : '';
-    if (localButtons) localButtons.style.display = s.isLocal ? 'flex' : 'none';
-    if (workerTest) workerTest.style.display = s.isLocal ? 'none' : '';
-    if (help) help.style.display = s.isLocal ? '' : 'none';
+    const lockBtn = document.getElementById('finance-key-lock-btn');
+    const changeBtn = document.getElementById('finance-key-changepass-btn');
+    const exportBtn = document.getElementById('finance-key-export-btn');
+    const reloadBtn = document.getElementById('finance-key-reload-btn');
+    const mismatchBox = document.getElementById('finance-key-mismatch');
+    const mismatchText = document.getElementById('finance-key-mismatch-text');
+    const workerDetails = document.getElementById('finance-worker-details');
 
-    if (!s.isLocal) {
-      const hasUrl = !!String(localStorage.getItem('finance_sign_url') || '').trim();
-      let pass = '';
-      try { pass = sessionStorage.getItem('akioFinance.remotePass') || ''; } catch (e) {}
-      el.style.color = (hasUrl && pass) ? '#34d399' : '#fbbf24';
-      el.textContent = (hasUrl && pass)
-        ? 'Halaman publik siap menandatangani lewat Worker. Kata sandi kunci tersimpan untuk sesi browser ini — buat nota langsung dari sini.'
-        : 'Halaman publik: kunci privat tidak ada di sini. Isi URL Worker dan kata sandi kunci di bawah, lalu buat nota. Tombol Buka kunci hanya untuk komputer toko.';
-    } else if (s.stale) {
-      el.style.color = '#f87171';
-      el.textContent = 'Salinan kunci di browser sudah berbeda dengan file di komputer — kata sandinya bisa jadi berbeda. Klik ↺ Muat ulang dari file, lalu pakai kata sandi file terbaru.';
-    } else if (!s.hasBox) {
-      el.style.color = '#f87171';
-      el.textContent = 'Berkas kunci tidak ditemukan di folder web/data/signing-key.enc.json pada komputer toko.';
-    } else if (s.ready) {
+    if (localGroup) localGroup.style.display = s.hasBox ? '' : 'none';
+    if (lockBtn) lockBtn.style.display = s.ready ? '' : 'none';
+    if (changeBtn) changeBtn.style.display = s.hasBox ? '' : 'none';
+    if (exportBtn) exportBtn.style.display = s.hasBox ? '' : 'none';
+    if (reloadBtn) reloadBtn.style.display = (s.canFetchKeyFile && s.hasFileBox) ? '' : 'none';
+    if (workerDetails && !s.isLocal && !s.hasBox) {
+      workerDetails.open = true;
+    }
+
+    if (mismatchBox && mismatchText) {
+      if (s.hasBox && s.publicKeyMismatch) {
+        mismatchBox.style.display = '';
+        mismatchText.innerHTML = `⚠️ <b>Kunci aktif (${s.fingerprint}) berbeda dengan <code>verifikasi-kunci.js</code> (${s.verifyFingerprint}).</b><br>Unduh kedua file di bawah, timpa <code>web/data/signing-key.enc.json</code> &amp; <code>web/js/verifikasi-kunci.js</code> (lalu push ke GitHub) agar QR code nota terbaca <b>SAH</b> saat di-scan.`;
+      } else {
+        mismatchBox.style.display = 'none';
+      }
+    }
+
+    const hasWorkerUrl = !!String(localStorage.getItem('finance_sign_url') || '').trim();
+    let workerPass = '';
+    try { workerPass = sessionStorage.getItem('akioFinance.remotePass') || ''; } catch (e) {}
+
+    if (s.ready) {
       el.style.color = '#34d399';
-      el.textContent = `Kunci terbuka dan siap dipakai · sidik ${s.fingerprint}`;
-    } else {
+      el.textContent = `✅ Kunci terbuka dan siap dipakai · sidik ${s.fingerprint}`;
+    } else if (s.hasBox) {
       el.style.color = '#fbbf24';
-      el.textContent = `Kunci tersimpan terenkripsi · sidik ${s.fingerprint} · masukkan kata sandi lalu klik Buka kunci.`;
+      el.textContent = `🔒 Kunci tersimpan terenkripsi · sidik ${s.fingerprint} · masukkan kata sandi lalu klik Buka kunci (atau klik 🆕 Buat Kunci Baru jika lupa sandi).`;
+    } else if (!s.isLocal && hasWorkerUrl && workerPass) {
+      el.style.color = '#34d399';
+      el.textContent = '✅ Halaman publik siap menandatangani lewat Worker untuk sesi browser ini.';
+    } else if (!s.isLocal) {
+      el.style.color = '#fbbf24';
+      el.textContent = 'Halaman publik: belum ada kunci di browser ini. Anda bisa 📂 Impor Kunci (.json), 🆕 Buat Kunci Baru, atau isi URL Worker + kata sandi di bawah.';
+    } else {
+      el.style.color = '#f87171';
+      el.textContent = 'Berkas kunci tidak ditemukan di browser maupun web/data/signing-key.enc.json. Klik 🆕 Buat Kunci Baru atau 📂 Impor Kunci (.json).';
     }
   } catch (e) {
     el.style.color = '#f87171';
@@ -283,14 +354,10 @@ async function updateFinanceKeyStatus() {
 }
 
 async function handleFinanceKeyUnlock() {
-  if (window.FinanceKey && typeof window.FinanceKey.isLocal === 'function' && !window.FinanceKey.isLocal()) {
-    alert('Halaman publik tidak menyimpan kunci privat. Isi URL Worker dan kata sandi kunci di bawah, lalu buat nota langsung dari sini.');
-    return;
-  }
-  const pass = (document.getElementById('finance-key-pass') || {}).value || '';
+  const input = document.getElementById('finance-key-pass');
+  const pass = input ? input.value : '';
   try {
     await window.FinanceKey.unlock(pass);
-    const input = document.getElementById('finance-key-pass');
     if (input) input.value = '';
     alert('✅ Kunci nota terbuka. Anda sudah bisa mencetak nota dengan QR yang valid.');
     updateFinanceKeyStatus();
@@ -299,33 +366,114 @@ async function handleFinanceKeyUnlock() {
   }
 }
 
-async function handleFinanceKeyChangePassword() {
-  // Di komputer toko, salinan lama di localStorage bisa meng-override file terbaru.
-  // Tawarkan pembaruan dulu supaya sandi lama yang benar diterima.
-  try {
-    if (window.FinanceKey && typeof window.FinanceKey.isLocal === 'function' && window.FinanceKey.isLocal()) {
-      const s = await window.FinanceKey.status();
-      if (s.stale && confirm('Salinan kunci di browser berbeda dengan file di komputer. Buang salinan lama dan pakai file terbaru?')) {
-        localStorage.removeItem('akioFinance.signing.v1');
-        sessionStorage.removeItem('akioFinance.unlock');
-        if (typeof window.FinanceKey.lock === 'function') window.FinanceKey.lock();
-      }
-    }
-  } catch (e) {}
+function handleFinanceKeyLock() {
+  if (window.FinanceKey && typeof window.FinanceKey.lock === 'function') {
+    window.FinanceKey.lock();
+  }
+  updateFinanceKeyStatus();
+}
 
-  const oldPass = prompt('Kata sandi kunci saat ini:');
-  if (!oldPass) return;
-  const newPass = prompt('Kata sandi baru (minimal 10 karakter):');
-  if (!newPass) return;
-  if (!confirm('Simpan kata sandi baru di tempat aman. Kata sandi lama tidak bisa dipakai lagi. Lanjutkan?')) return;
+function toggleFinanceCreateKeyPanel(forceState) {
+  const panel = document.getElementById('finance-key-create-panel');
+  const chgPanel = document.getElementById('finance-key-changepass-panel');
+  if (!panel) return;
+  if (chgPanel) chgPanel.style.display = 'none';
+  const show = typeof forceState === 'boolean' ? forceState : (panel.style.display === 'none');
+  panel.style.display = show ? '' : 'none';
+  if (show) {
+    const p1 = document.getElementById('finance-new-key-pass');
+    if (p1) p1.focus();
+  }
+}
+
+function toggleFinanceChangePassPanel(forceState) {
+  const panel = document.getElementById('finance-key-changepass-panel');
+  const createPanel = document.getElementById('finance-key-create-panel');
+  if (!panel) return;
+  if (createPanel) createPanel.style.display = 'none';
+  const show = typeof forceState === 'boolean' ? forceState : (panel.style.display === 'none');
+  panel.style.display = show ? '' : 'none';
+  if (show) {
+    const oldEl = document.getElementById('finance-old-key-pass');
+    if (oldEl) oldEl.focus();
+  }
+}
+
+async function handleFinanceKeyCreate() {
+  const p1 = (document.getElementById('finance-new-key-pass') || {}).value || '';
+  const p2 = (document.getElementById('finance-new-key-pass2') || {}).value || '';
+  if (p1.length < 8) {
+    alert('⚠️ Kata sandi baru minimal 8 karakter.');
+    return;
+  }
+  if (p1 !== p2) {
+    alert('⚠️ Ulangi kata sandi tidak cocok.');
+    return;
+  }
+  if (!confirm('Buat pasangan kunci tanda tangan baru? Kunci baru akan langsung aktif di browser ini. Nota lama tetap memakai kunci lama sampai Anda mengganti verifikasi-kunci.js. Lanjutkan?')) {
+    return;
+  }
   try {
-    await window.FinanceKey.changePassword(oldPass, newPass);
-    const text = await window.FinanceKey.exportEncrypted();
-    downloadFinanceKeyFile(text, 'akio-finance-signing-key-barul.json');
-    alert('✅ Kata sandi kunci berhasil diganti. Berkas kunci baru sudah diunduh — timpa web/data/signing-key.enc.json dengan berkas tersebut agar kata sandi baru berlaku juga di komputer/flashdisk.');
+    const box = await window.FinanceKey.generateNewKey(p1);
+    document.getElementById('finance-new-key-pass').value = '';
+    document.getElementById('finance-new-key-pass2').value = '';
+    toggleFinanceCreateKeyPanel(false);
+
+    const encJson = await window.FinanceKey.exportEncrypted();
+    downloadFinanceKeyFile(encJson, 'signing-key.enc.json');
+    const verifyJs = await window.FinanceKey.buildVerifyConfigJs(box);
+    setTimeout(() => downloadFinanceKeyFile(verifyJs, 'verifikasi-kunci.js'), 350);
+
+    alert(
+      `✅ Kunci baru berhasil dibuat dan langsung terbuka (sidik ${box.fingerprint})!\n\n` +
+      `Dua berkas sedang diunduh:\n` +
+      `1. signing-key.enc.json → taruh di web/data/signing-key.enc.json (atau unggah ke Worker SIGNING_KEY_BOX)\n` +
+      `2. verifikasi-kunci.js → taruh di web/js/verifikasi-kunci.js lalu push ke GitHub\n\n` +
+      `Simpan kata sandi Anda di tempat aman.`
+    );
     updateFinanceKeyStatus();
   } catch (e) {
-    alert('⚠️ Gagal mengganti kata sandi: ' + e.message + '\n\nGunakan kata sandi berkas web/data/signing-key.enc.json yang terbaru. Kalau ragu, klik ↺ Muat ulang dari file dulu, lalu ulangi.');
+    alert('⚠️ Gagal membuat kunci baru: ' + e.message);
+  }
+}
+
+async function handleFinanceKeyImport(event) {
+  const file = event && event.target && event.target.files && event.target.files[0];
+  if (event && event.target) event.target.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const box = await window.FinanceKey.importEncrypted(text);
+    alert(`✅ Berkas kunci berhasil diimpor (sidik ${box.fingerprint}). Sekarang masukkan kata sandinya lalu klik 🔓 Buka kunci.`);
+    updateFinanceKeyStatus();
+    const passInput = document.getElementById('finance-key-pass');
+    if (passInput) passInput.focus();
+  } catch (e) {
+    alert('⚠️ Gagal mengimpor kunci: ' + e.message);
+  }
+}
+
+async function handleFinanceKeyChangePassword() {
+  const oldPass = (document.getElementById('finance-old-key-pass') || {}).value || '';
+  const newPass = (document.getElementById('finance-chg-key-pass') || {}).value || '';
+  const newPass2 = (document.getElementById('finance-chg-key-pass2') || {}).value || '';
+  if (!oldPass) { alert('⚠️ Isi kata sandi saat ini.'); return; }
+  if (newPass.length < 8) { alert('⚠️ Kata sandi baru minimal 8 karakter.'); return; }
+  if (newPass !== newPass2) { alert('⚠️ Ulangi kata sandi baru tidak cocok.'); return; }
+
+  try {
+    await window.FinanceKey.changePassword(oldPass, newPass);
+    document.getElementById('finance-old-key-pass').value = '';
+    document.getElementById('finance-chg-key-pass').value = '';
+    document.getElementById('finance-chg-key-pass2').value = '';
+    toggleFinanceChangePassPanel(false);
+
+    const text = await window.FinanceKey.exportEncrypted();
+    downloadFinanceKeyFile(text, 'signing-key.enc.json');
+    alert('✅ Kata sandi kunci berhasil diganti. Timpa web/data/signing-key.enc.json (dan perbarui Worker SIGNING_KEY_BOX jika pakai Worker) dengan berkas yang baru diunduh.');
+    updateFinanceKeyStatus();
+  } catch (e) {
+    alert('⚠️ Gagal mengganti kata sandi: ' + e.message);
   }
 }
 
@@ -340,11 +488,20 @@ function downloadFinanceKeyFile(text, filename) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+async function handleFinanceDownloadVerifyConfig() {
+  try {
+    const jsText = await window.FinanceKey.buildVerifyConfigJs();
+    downloadFinanceKeyFile(jsText, 'verifikasi-kunci.js');
+  } catch (e) {
+    alert('⚠️ Gagal membuat verifikasi-kunci.js: ' + e.message);
+  }
+}
+
 async function handleFinanceKeyExport() {
   try {
     const text = await window.FinanceKey.exportEncrypted();
-    downloadFinanceKeyFile(text, 'akio-finance-signing-key-secure.json');
-    alert('Kunci terenkripsi diunduh. Simpan di flashdisk, dan simpan kata sandinya di tempat terpisah.');
+    downloadFinanceKeyFile(text, 'signing-key.enc.json');
+    alert('Kunci terenkripsi diunduh (signing-key.enc.json). Simpan di tempat aman bersama catatan kata sandinya.');
   } catch (e) {
     alert('⚠️ Gagal mengekspor kunci: ' + e.message);
   }
@@ -360,8 +517,9 @@ function handleSaveFinanceSignUrl() {
     alert('URL Worker penandatanganan disimpan di perangkat ini.');
   } else {
     localStorage.removeItem('finance_sign_url');
-    alert('URL Worker dihapus. Halaman publik tidak bisa menandatangani nota.');
+    alert('URL Worker dihapus.');
   }
+  updateFinanceKeyStatus();
 }
 
 function handleSaveFinanceWorkerPass() {
@@ -394,10 +552,16 @@ async function handleTestFinanceSign() {
       body: JSON.stringify({ no: 'UJI-WORKER', tanggal, nama: 'Uji Worker', total: 1, password: pass })
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.signature) throw new Error(data.error || ('HTTP ' + res.status));
+    if (!res.ok || !data.signature) {
+      if (res.status === 401 || res.status === 403) {
+        try { sessionStorage.removeItem('akioFinance.remotePass'); } catch (e) {}
+        updateFinanceKeyStatus();
+      }
+      throw new Error(data.error || ('HTTP ' + res.status));
+    }
     alert('✅ Worker aktif dan kata sandi kunci benar. Sidik ' + data.k + '. Nota sekarang bisa dibuat.');
   } catch (e) {
-    alert('⚠️ Worker gagal: ' + e.message + '\n\nCek URL Worker, lalu pastikan kata sandi yang dipakai adalah kata sandi terbaru dari web/data/signing-key.enc.json.');
+    alert('⚠️ Worker gagal: ' + e.message + '\n\nCek URL Worker, lalu pastikan kata sandi sama dengan berkas signing-key.enc.json yang diunggah ke SIGNING_KEY_BOX.');
   }
 }
 
