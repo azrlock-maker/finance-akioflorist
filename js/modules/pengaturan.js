@@ -137,7 +137,7 @@ async function renderPengaturanModule() {
           </div>
           <p style="font-size:0.8rem; color:var(--text-muted); margin-bottom:0.85rem; line-height:1.45;">
             Kunci privat <b>tidak pernah dikirim ke GitHub</b>, dienkripsi dengan kata sandi (PBKDF2 + AES-GCM).
-            Anda dapat membuka kunci langsung di browser ini (lokal maupun lewat impor file kunci), atau memakai Cloudflare Worker di halaman publik.
+            Anda dapat membuka kunci langsung di browser ini (baik di komputer toko maupun lewat <b>Impor Kunci</b> di halaman publik).
           </p>
           <div id="finance-key-status" style="font-size:0.82rem; margin-bottom:0.85rem; padding:0.65rem 0.75rem; border-radius:8px; background:rgba(148,163,184,0.12); line-height:1.45;">
             Memeriksa kunci…
@@ -204,36 +204,6 @@ async function renderPengaturanModule() {
               <button type="button" class="btn btn-secondary btn-sm" onclick="toggleFinanceChangePassPanel(false)">Batal</button>
             </div>
           </div>
-
-          <details id="finance-worker-details" style="margin-top:0.5rem; font-size:0.82rem;">
-            <summary style="cursor:pointer; font-weight:600; color:var(--accent-primary); margin-bottom:0.65rem;">☁️ Penandatanganan via Cloudflare Worker (Opsional / Halaman Publik)</summary>
-            <div class="form-group" id="finance-worker-pass-group">
-              <label class="form-label">Kata sandi kunci untuk Worker (sesi browser ini)</label>
-              <div style="display:flex; gap:0.5rem;">
-                <input type="password" id="finance-worker-pass" class="form-control" autocomplete="current-password" placeholder="Kata sandi pembuka SIGNING_KEY_BOX">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="handleSaveFinanceWorkerPass()">💾 Simpan sesi</button>
-              </div>
-              <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.4rem; line-height:1.4;">
-                Harus sama dengan kata sandi berkas <code>signing-key.enc.json</code> yang diunggah ke secret <code>SIGNING_KEY_BOX</code> Worker. Hanya disimpan di sesi browser ini.
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label">URL Worker Penandatanganan (khusus halaman publik)</label>
-              <div style="display:flex; gap:0.5rem;">
-                <input type="url" id="finance-sign-url" class="form-control" value="${localStorage.getItem('finance_sign_url') || ''}" placeholder="https://akio-finance-sign.<akun>.workers.dev/sign">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="handleSaveFinanceSignUrl()">💾 Simpan</button>
-              </div>
-              <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.4rem; line-height:1.4;">
-                Isi URL Worker hasil deploy Cloudflare (folder <code>web/worker/</code>) agar halaman publik bisa menandatangani nota tanpa mengimpor kunci ke browser.
-              </div>
-            </div>
-            <div id="finance-worker-test" style="margin-bottom:0.5rem;">
-              <button type="button" class="btn btn-primary btn-sm" onclick="handleTestFinanceSign()">🧪 Uji Worker &amp; kata sandi</button>
-              <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.4rem; line-height:1.4;">
-                Klik ini sebelum mencetak nota lewat Worker untuk memastikan Worker aktif dan kata sandi kunci benar.
-              </div>
-            </div>
-          </details>
 
           <p id="finance-key-help" style="font-size:0.72rem; color:var(--text-muted); margin-top:0.75rem; line-height:1.4;">
             Kata sandi tidak disimpan permanen (hanya selama tab ini terbuka). Jika lupa kata sandi, klik <b>🆕 Buat Kunci Baru</b> untuk membuat pasangan kunci baru dengan kata sandi pilihan Anda.
@@ -307,16 +277,12 @@ async function updateFinanceKeyStatus() {
     const reloadBtn = document.getElementById('finance-key-reload-btn');
     const mismatchBox = document.getElementById('finance-key-mismatch');
     const mismatchText = document.getElementById('finance-key-mismatch-text');
-    const workerDetails = document.getElementById('finance-worker-details');
 
     if (localGroup) localGroup.style.display = s.hasBox ? '' : 'none';
     if (lockBtn) lockBtn.style.display = s.ready ? '' : 'none';
     if (changeBtn) changeBtn.style.display = s.hasBox ? '' : 'none';
     if (exportBtn) exportBtn.style.display = s.hasBox ? '' : 'none';
     if (reloadBtn) reloadBtn.style.display = (s.canFetchKeyFile && s.hasFileBox) ? '' : 'none';
-    if (workerDetails && !s.isLocal && !s.hasBox) {
-      workerDetails.open = true;
-    }
 
     if (mismatchBox && mismatchText) {
       if (s.hasBox && s.publicKeyMismatch) {
@@ -327,22 +293,15 @@ async function updateFinanceKeyStatus() {
       }
     }
 
-    const hasWorkerUrl = !!String(localStorage.getItem('finance_sign_url') || '').trim();
-    let workerPass = '';
-    try { workerPass = sessionStorage.getItem('akioFinance.remotePass') || ''; } catch (e) {}
-
     if (s.ready) {
       el.style.color = '#34d399';
       el.textContent = `✅ Kunci terbuka dan siap dipakai · sidik ${s.fingerprint}`;
     } else if (s.hasBox) {
       el.style.color = '#fbbf24';
       el.textContent = `🔒 Kunci tersimpan terenkripsi · sidik ${s.fingerprint} · masukkan kata sandi lalu klik Buka kunci (atau klik 🆕 Buat Kunci Baru jika lupa sandi).`;
-    } else if (!s.isLocal && hasWorkerUrl && workerPass) {
-      el.style.color = '#34d399';
-      el.textContent = '✅ Halaman publik siap menandatangani lewat Worker untuk sesi browser ini.';
     } else if (!s.isLocal) {
       el.style.color = '#fbbf24';
-      el.textContent = 'Halaman publik: belum ada kunci di browser ini. Anda bisa 📂 Impor Kunci (.json), 🆕 Buat Kunci Baru, atau isi URL Worker + kata sandi di bawah.';
+      el.textContent = 'Halaman publik: belum ada kunci di browser ini. Klik 📂 Impor Kunci (.json) atau 🆕 Buat Kunci Baru.';
     } else {
       el.style.color = '#f87171';
       el.textContent = 'Berkas kunci tidak ditemukan di browser maupun web/data/signing-key.enc.json. Klik 🆕 Buat Kunci Baru atau 📂 Impor Kunci (.json).';
@@ -427,7 +386,7 @@ async function handleFinanceKeyCreate() {
     alert(
       `✅ Kunci baru berhasil dibuat dan langsung terbuka (sidik ${box.fingerprint})!\n\n` +
       `Dua berkas sedang diunduh:\n` +
-      `1. signing-key.enc.json → taruh di web/data/signing-key.enc.json (atau unggah ke Worker SIGNING_KEY_BOX)\n` +
+      `1. signing-key.enc.json → taruh di web/data/signing-key.enc.json (atau impor di browser lain lewat 📂 Impor Kunci)\n` +
       `2. verifikasi-kunci.js → taruh di web/js/verifikasi-kunci.js lalu push ke GitHub\n\n` +
       `Simpan kata sandi Anda di tempat aman.`
     );
@@ -470,7 +429,7 @@ async function handleFinanceKeyChangePassword() {
 
     const text = await window.FinanceKey.exportEncrypted();
     downloadFinanceKeyFile(text, 'signing-key.enc.json');
-    alert('✅ Kata sandi kunci berhasil diganti. Timpa web/data/signing-key.enc.json (dan perbarui Worker SIGNING_KEY_BOX jika pakai Worker) dengan berkas yang baru diunduh.');
+    alert('✅ Kata sandi kunci berhasil diganti. Timpa web/data/signing-key.enc.json dengan berkas yang baru diunduh.');
     updateFinanceKeyStatus();
   } catch (e) {
     alert('⚠️ Gagal mengganti kata sandi: ' + e.message);
@@ -504,64 +463,6 @@ async function handleFinanceKeyExport() {
     alert('Kunci terenkripsi diunduh (signing-key.enc.json). Simpan di tempat aman bersama catatan kata sandinya.');
   } catch (e) {
     alert('⚠️ Gagal mengekspor kunci: ' + e.message);
-  }
-}
-
-function handleSaveFinanceSignUrl() {
-  const input = document.getElementById('finance-sign-url');
-  if (!input) return;
-  const url = String(input.value || '').trim();
-  if (url) {
-    localStorage.setItem('finance_sign_url', url);
-    try { sessionStorage.removeItem('akioFinance.remotePass'); } catch (e) {}
-    alert('URL Worker penandatanganan disimpan di perangkat ini.');
-  } else {
-    localStorage.removeItem('finance_sign_url');
-    alert('URL Worker dihapus.');
-  }
-  updateFinanceKeyStatus();
-}
-
-function handleSaveFinanceWorkerPass() {
-  const input = document.getElementById('finance-worker-pass');
-  if (!input) return;
-  const pass = String(input.value || '');
-  if (!pass) {
-    try { sessionStorage.removeItem('akioFinance.remotePass'); } catch (e) {}
-    alert('Kata sandi Worker dihapus dari sesi ini.');
-  } else {
-    try { sessionStorage.setItem('akioFinance.remotePass', pass); } catch (e) {}
-    alert('Kata sandi kunci disimpan untuk sesi browser ini saja. Tutup browser untuk menghapusnya.');
-  }
-  input.value = '';
-  updateFinanceKeyStatus();
-}
-
-async function handleTestFinanceSign() {
-  const endpoint = String(localStorage.getItem('finance_sign_url') || '').trim();
-  if (!endpoint) { alert('⚠️ Isi URL Worker dulu, lalu klik 💾 Simpan.'); return; }
-  let pass = '';
-  try { pass = sessionStorage.getItem('akioFinance.remotePass') || ''; } catch (e) {}
-  if (!pass) { alert('⚠️ Isi kata sandi kunci untuk Worker, lalu klik 💾 Simpan sesi.'); return; }
-
-  const tanggal = typeof getTodayLocal === 'function' ? getTodayLocal() : new Date().toISOString().split('T')[0];
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ no: 'UJI-WORKER', tanggal, nama: 'Uji Worker', total: 1, password: pass })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.signature) {
-      if (res.status === 401 || res.status === 403) {
-        try { sessionStorage.removeItem('akioFinance.remotePass'); } catch (e) {}
-        updateFinanceKeyStatus();
-      }
-      throw new Error(data.error || ('HTTP ' + res.status));
-    }
-    alert('✅ Worker aktif dan kata sandi kunci benar. Sidik ' + data.k + '. Nota sekarang bisa dibuat.');
-  } catch (e) {
-    alert('⚠️ Worker gagal: ' + e.message + '\n\nCek URL Worker, lalu pastikan kata sandi sama dengan berkas signing-key.enc.json yang diunggah ke SIGNING_KEY_BOX.');
   }
 }
 

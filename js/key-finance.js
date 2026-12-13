@@ -7,8 +7,6 @@
   const STORE = "akioFinance.signing.v1";
   const SESSION = "akioFinance.unlock";
   const KEY_FILE = "./data/signing-key.enc.json";
-  // Cloudflare Workers membatasi PBKDF2 maksimal 100.000 iterasi.
-  // Gunakan 100.000 agar kotak kunci yang sama bisa dibuka lokal DAN oleh Worker.
   const ITER = 100000;
   const FORMAT = "AKIOFIN1";
 
@@ -127,7 +125,7 @@
     const box = await readBox();
     if(!box) throw new Error(isLocal()
       ? "Berkas kunci nota tidak ditemukan. Buat kunci baru atau impor file kunci di Pengaturan."
-      : "Kunci privat belum tersedia di browser ini. Gunakan Worker atau impor file kunci di Pengaturan.");
+      : "Kunci privat belum tersedia di browser ini. Buka Pengaturan → 📂 Impor Kunci (.json) atau 🆕 Buat Kunci Baru.");
     if(!keyPass) throw new Error("Kunci nota terkunci. Buka Pengaturan → isi kata sandi → Buka kunci.");
     let plain;
     try{ plain = await openPrivate(box, keyPass); }
@@ -263,8 +261,7 @@
       format: FORMAT,
       fingerprint: box.fingerprint,
       publicJwk: box.publicJwk,
-      verifyUrl: existing.verifyUrl || "https://azrlock-maker.github.io/finance-akioflorist/",
-      signUrl: existing.signUrl || ""
+      verifyUrl: existing.verifyUrl || "https://azrlock-maker.github.io/finance-akioflorist/"
     };
     return "// Kunci PUBLIK nota finance Akio Florist. Aman untuk disimpan di repo publik.\n"
       + "window.AKIO_FINANCE_VERIFY = " + JSON.stringify(cfg, null, 2) + ";\n";

@@ -449,65 +449,24 @@ async function handleHapusPesanan(id) {
 }
 
 // === TANDA TANGAN DIGITAL ECDSA P-256 ===
-// Lokal / Browser dengan kunci impor: kunci privat dibuka di browser. Publik tanpa kunci lokal: tanda tangan lewat Worker.
+// Kunci privat dibuka dan ditandatangani langsung di browser (lokal maupun impor kunci di halaman publik).
 async function generateInvoiceDigitalSignature(no_nota, tanggal, nama_pemesan, harga) {
   const cfg = window.AKIO_FINANCE_VERIFY;
   if (!cfg) throw new Error('Kunci verifikasi nota belum dimuat');
+  if (!window.FinanceKey) throw new Error('Modul kunci nota belum dimuat');
 
-  const endpoint = String(localStorage.getItem('finance_sign_url') || cfg.signUrl || '').trim();
-  const keyStatus = (window.FinanceKey && typeof window.FinanceKey.status === 'function')
-    ? await window.FinanceKey.status()
-    : null;
-
-  if (keyStatus && (keyStatus.ready || (keyStatus.hasBox && (keyStatus.isLocal || !endpoint)))) {
-    if (!keyStatus.ready) {
-      const pass = prompt('Kunci nota terkunci. Masukkan kata sandi kunci nota:') || '';
-      if (!pass) throw new Error('Kata sandi kunci diperlukan untuk membuka kunci nota');
-      await window.FinanceKey.unlock(pass);
-    }
-    const kid = (typeof window.FinanceKey.activeFingerprint === 'function' && window.FinanceKey.activeFingerprint()) || cfg.fingerprint;
-    const canon = window.FinanceKey.canonical(no_nota, tanggal, nama_pemesan, harga, kid);
-    return window.FinanceKey.signCanonical(canon);
+  const keyStatus = await window.FinanceKey.status();
+  if (!keyStatus.hasBox) {
+    throw new Error('Kunci nota belum tersedia di browser ini. Buka Pengaturan → 🆕 Buat Kunci Baru atau 📂 Impor Kunci (.json).');
   }
-
-  if (!endpoint) {
-    throw new Error('Kunci nota belum tersedia. Buka Pengaturan → 🆕 Buat Kunci Baru, 📂 Impor Kunci (.json), atau isi URL Worker.');
+  if (!keyStatus.ready) {
+    const pass = prompt('Kunci nota terkunci. Masukkan kata sandi kunci nota:') || '';
+    if (!pass) throw new Error('Kata sandi kunci diperlukan untuk membuka kunci nota');
+    await window.FinanceKey.unlock(pass);
   }
-
-  let pass = '';
-  try { pass = sessionStorage.getItem('akioFinance.remotePass') || ''; } catch (e) {}
-  let prompted = false;
-  if (!pass) {
-    pass = prompt('Kata sandi kunci nota (dikirim ke Worker penandatanganan):') || '';
-    prompted = true;
-  }
-  if (!pass) throw new Error('Kata sandi kunci diperlukan untuk menandatangani nota');
-
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      no: String(no_nota || ''),
-      tanggal: String(tanggal || ''),
-      nama: String(nama_pemesan || ''),
-      total: String(harga || 0),
-      password: pass
-    })
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.signature) {
-    if (res.status === 401 || res.status === 403) {
-      try { sessionStorage.removeItem('akioFinance.remotePass'); } catch (e) {}
-    }
-    throw new Error(data.error || 'Worker menolak permintaan tanda tangan');
-  }
-  if (prompted) {
-    try { sessionStorage.setItem('akioFinance.remotePass', pass); } catch (e) {}
-  }
-  if (data.k && data.k !== cfg.fingerprint) {
-    throw new Error('Sidik kunci Worker tidak cocok dengan kunci publik');
-  }
-  return data.signature;
+  const kid = (typeof window.FinanceKey.activeFingerprint === 'function' && window.FinanceKey.activeFingerprint()) || cfg.fingerprint;
+  const canon = window.FinanceKey.canonical(no_nota, tanggal, nama_pemesan, harga, kid);
+  return window.FinanceKey.signCanonical(canon);
 }
 
 function getActiveInvoiceFingerprint() {
@@ -648,7 +607,7 @@ async function printInvoiceObject(p) {
     signature = await generateInvoiceDigitalSignature(p.no_nota, p.tanggal, p.nama_pemesan, p.harga);
   } catch (err) {
     console.warn('[QR Code] Tanda tangan gagal:', err);
-    alert('Tanda tangan nota gagal: ' + err.message + '\n\nDi komputer toko: buka kunci lewat Pengaturan.\nDi halaman publik: isi URL Worker di Pengaturan.');
+    alert('Tanda tangan nota gagal: ' + err.message + '\n\nBuka Pengaturan → buka kunci, impor file kunci (.json), atau buat kunci baru.');
   }
 
   // QR selalu mengarah ke halaman verifikasi resmi di GitHub Pages.
